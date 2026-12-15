@@ -907,6 +907,21 @@
   }
   function eventoVariosDias(ev){ return diasDoEvento(ev).length > 1; }
   function diaCurto(d){ return new Date(d+'T00:00:00').toLocaleDateString('pt-PT', { weekday:'short', day:'2-digit', month:'2-digit' }).replace('.', ''); }
+  // Valor total a receber no evento (horas por dia x dias x valor/hora), mostrado ao colaborador em vez do valor/hora
+  function valorTotalEvento(ev, rate){
+    if(!ev) return null;
+    const r = parseFloat(rate);
+    const horasDia = hoursFromShift(ev.date, ev.timeStart, ev.timeEnd);
+    if(!horasDia || isNaN(r)) return null;
+    const dias = diasDoEvento(ev).length || 1;
+    const porDia = horasDia * r;
+    return { total: porDia * dias, porDia, dias };
+  }
+  function valorTotalHtml(ev, rate){
+    const v = valorTotalEvento(ev, rate);
+    if(!v) return '<span style="color:var(--ink-soft);">A confirmar</span>';
+    return `<strong>${fmtEuro(v.total)}</strong>` + (v.dias > 1 ? `<div style="font-size:12px;color:var(--ink-soft);margin-top:3px;">${fmtEuro(v.porDia)} por dia × ${v.dias} dias</div>` : '');
+  }
   function dataEventoTxt(ev){
     const dias = diasDoEvento(ev);
     if(dias.length <= 1) return new Date(ev.date+'T00:00:00').toLocaleDateString('pt-PT');
@@ -1296,7 +1311,7 @@
       novosContainer.innerHTML = `<div class="empty-state"><p>Sem novidades — já respondeste a todos os eventos da tua função.</p></div>`;
     }else{
       novosContainer.innerHTML = `<div style="overflow-x:auto;"><table>
-        <thead><tr><th>Evento</th><th>Dia</th><th>Horário</th><th>Local</th><th>Honorário/h</th><th>Ações</th></tr></thead>
+        <thead><tr><th>Evento</th><th>Dia</th><th>Horário</th><th>Local</th><th>Valor total</th><th>Ações</th></tr></thead>
         <tbody>${novos.map(ev=>{
           const dateDisplay = dataEventoTxt(ev);
           const horario = (ev.timeStart||ev.timeEnd) ? `${ev.timeStart||'—'}–${ev.timeEnd||'—'}` : '—';
@@ -1306,7 +1321,7 @@
             <td>${dateDisplay}</td>
             <td>${horario}</td>
             <td>${escapeHtml(ev.location)}</td>
-            <td>${fmtEuro(rate)}</td>
+            <td>${valorTotalHtml(ev, rate)}</td>
             <td>${dispAcoesHtml(ev)}</td>
           </tr>`;
         }).join('')}</tbody>
@@ -1414,7 +1429,7 @@
       return;
     }
     container.innerHTML = `<div style="overflow-x:auto;"><table>
-      <thead><tr><th>Evento</th><th>Dia</th><th>Horário</th><th>Local</th><th>Necessidades</th><th>Honorário/h</th><th>Resposta</th><th>Ações</th></tr></thead>
+      <thead><tr><th>Evento</th><th>Dia</th><th>Horário</th><th>Local</th><th>Necessidades</th><th>Valor total</th><th>Resposta</th><th>Ações</th></tr></thead>
       <tbody>${upcoming.map(ev=>{
         const inv = getInvitation(ev.id, currentProviderId);
         const resp = inv ? inv.response : 'pendente';
@@ -1429,7 +1444,7 @@
           <td>${horario}</td>
           <td>${escapeHtml(ev.location)}${ev.morada ? `<div style="font-size:12px;color:var(--ink-soft);">${escapeHtml(ev.morada)}</div>` : ''}</td>
           <td style="white-space:normal;">${escapeHtml(needsText)}</td>
-          <td>${fmtEuro(rate)}</td>
+          <td>${valorTotalHtml(ev, rate)}</td>
           <td>${respTag}${dispResumo(ev, inv) ? `<div style="font-size:12px;color:var(--ink-soft);margin-top:3px;">${escapeHtml(dispResumo(ev, inv))}</div>` : ''}</td>
           <td>${dispAcoesHtml(ev)}</td>
         </tr>`;
