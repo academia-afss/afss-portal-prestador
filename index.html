@@ -293,6 +293,18 @@
   .dias-multi{display:flex;flex-wrap:wrap;gap:8px;}
   .dias-multi label{display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--input-border);background:var(--input-bg);font-size:13px;cursor:pointer;color:var(--ink);}
   .dias-multi input{width:auto;margin:0;}
+
+  .disp-dia{padding:10px 0;border-bottom:1px dashed var(--line);}
+  .disp-dia:last-child{border-bottom:none;}
+  .disp-dia-head{font-weight:600;color:var(--heading);font-size:14px;margin-bottom:7px;}
+  .disp-opts{display:flex;flex-wrap:wrap;gap:6px;}
+  .disp-opts label{display:flex;align-items:center;gap:6px;padding:7px 11px;border:1px solid var(--input-border);background:var(--input-bg);color:var(--ink);font-size:13.5px;cursor:pointer;}
+  .disp-opts label.sel{border-color:var(--amber);color:var(--amber);}
+  .disp-opts input{margin:0;accent-color:var(--amber);}
+  .disp-horas{gap:8px;align-items:center;margin-top:8px;font-size:13.5px;color:var(--ink-soft);flex-wrap:wrap;}
+  .disp-horas input{padding:6px 8px;border:1px solid var(--input-border);background:var(--input-bg);color:var(--ink);font-size:14px;}
+  .dpd td{vertical-align:top;}
+  .dpd .nomes{font-size:12px;color:var(--ink-soft);margin-top:4px;line-height:1.4;}
 </style>
 </head>
 <body>
@@ -531,6 +543,23 @@
 
 <footer class="foot">AFSS · Portal do Colaborador — dados guardados automaticamente</footer>
 
+<div class="modal-backdrop" id="dispDiasBackdrop">
+  <div class="modal" style="max-width:540px;">
+    <h3 id="dispDiasTitle">Disponibilidade</h3>
+    <p id="dispDiasSub"></p>
+    <div class="row-actions" style="margin:0 0 10px 0;">
+      <button class="btn ghost small" type="button" id="dispTodosSim">Disponível em todos</button>
+      <button class="btn ghost small" type="button" id="dispTodosNao">Não posso em nenhum</button>
+    </div>
+    <div id="dispDiasList" style="max-height:58vh;overflow:auto;"></div>
+    <p id="dispDiasErro" style="color:var(--danger);font-size:13px;margin:8px 0 0;display:none;"></p>
+    <div class="modal-actions" style="margin-top:14px;">
+      <button class="btn ghost" id="dispDiasCancel">Cancelar</button>
+      <button class="btn amber" id="dispDiasSave">Guardar disponibilidade</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="newPassBackdrop">
   <div class="modal" style="max-width:400px;">
     <h3>Definir nova password</h3>
@@ -642,7 +671,7 @@
   });
   const fromDbInvitation = r => ({
     id: r.id, eventId: r.event_id, providerId: r.provider_id, sent: r.sent,
-    response: r.response, sentAt: r.sent_at, respondedAt: r.responded_at
+    response: r.response, sentAt: r.sent_at, respondedAt: r.responded_at, days: r.day_availability || {}
   });
 
   // ---------------- Storage (Supabase) ----------------
@@ -866,6 +895,136 @@
     }
     $('providerLoginBtn').disabled = false;
     $('providerLoginBtn').textContent = 'Entrar';
+  });
+
+  // ---------------- Disponibilidade por dia e por horário ----------------
+  function diasDoEvento(ev){
+    if(!ev || !ev.date) return [];
+    const out = [];
+    const [y1,m1,d1] = ev.date.split('-').map(Number), [y2,m2,d2] = evFim(ev).split('-').map(Number);
+    for(let t = Date.UTC(y1,m1-1,d1), f = Date.UTC(y2,m2-1,d2); t <= f && out.length < 60; t += 86400000) out.push(new Date(t).toISOString().slice(0,10));
+    return out;
+  }
+  function eventoVariosDias(ev){ return diasDoEvento(ev).length > 1; }
+  function diaCurto(d){ return new Date(d+'T00:00:00').toLocaleDateString('pt-PT', { weekday:'short', day:'2-digit', month:'2-digit' }).replace('.', ''); }
+  function dataEventoTxt(ev){
+    const dias = diasDoEvento(ev);
+    if(dias.length <= 1) return new Date(ev.date+'T00:00:00').toLocaleDateString('pt-PT');
+    const a = new Date(ev.date+'T00:00:00'), b = new Date(evFim(ev)+'T00:00:00');
+    return `${a.toLocaleDateString('pt-PT', { day:'2-digit', month:'2-digit' })} a ${b.toLocaleDateString('pt-PT')} (${dias.length} dias)`;
+  }
+  // Disponibilidade de um colaborador num dia: null (não pode / não respondeu) ou { tipo:'total'|'parcial', from, to }
+  function dispNoDia(ev, inv, dia){
+    if(!inv || inv.response !== 'disponivel') return null;
+    const dias = inv.days || {};
+    if(!Object.keys(dias).length) return { tipo:'total', from: ev.timeStart || '', to: ev.timeEnd || '' };
+    const d = dias[dia];
+    if(!d || d.s === 'nao') return null;
+    if(d.s === 'parcial') return { tipo:'parcial', from: d.from || '', to: d.to || '' };
+    return { tipo:'total', from: ev.timeStart || '', to: ev.timeEnd || '' };
+  }
+  function dispResumo(ev, inv){
+    if(!inv || inv.response !== 'disponivel') return '';
+    const dias = diasDoEvento(ev);
+    const ok = dias.map(d=>({ d, x: dispNoDia(ev, inv, d) })).filter(o=>o.x);
+    if(dias.length > 1){
+      if(ok.length === dias.length && ok.every(o=>o.x.tipo === 'total')) return 'todos os dias';
+      return ok.map(o=> o.x.tipo === 'parcial' ? `${diaCurto(o.d)} ${o.x.from}–${o.x.to}` : diaCurto(o.d)).join(' · ');
+    }
+    return (ok[0] && ok[0].x.tipo === 'parcial') ? `só ${ok[0].x.from}–${ok[0].x.to}` : '';
+  }
+  function dispAcoesHtml(ev){
+    if(eventoVariosDias(ev)) return `<button class="btn amber small" data-action="prov-disp-dias" data-event="${ev.id}">Responder por dia</button>`;
+    return `<div class="row-actions">
+      <button class="btn ghost small" data-action="prov-disp-sim" data-event="${ev.id}">Disponível</button>
+      <button class="btn danger small" data-action="prov-disp-nao" data-event="${ev.id}">Indisponível</button>
+    </div>
+    <a href="#" data-action="prov-disp-dias" data-event="${ev.id}" style="font-size:12.5px;color:var(--amber);display:inline-block;margin-top:5px;">Só parte do horário</a>`;
+  }
+  async function gravarConvite(inv){
+    if(!sb) return false;
+    const { error } = await sb.from('invitations').upsert({ ...toDbInvitation(inv), day_availability: inv.days || {} });
+    if(error){ console.error(error); return false; }
+    return true;
+  }
+  let dispDiasEventId = null;
+  function abrirDispDias(eventId){
+    const ev = eventById(eventId);
+    if(!ev || !currentProviderId) return;
+    dispDiasEventId = eventId;
+    const inv = getInvitation(eventId, currentProviderId);
+    const dias = diasDoEvento(ev);
+    const atual = (inv && inv.days) || {};
+    const semDias = !Object.keys(atual).length;
+    const horario = (ev.timeStart || ev.timeEnd) ? `${ev.timeStart||'—'}–${ev.timeEnd||'—'}` : 'do evento';
+    $('dispDiasTitle').textContent = ev.name;
+    $('dispDiasSub').textContent = dias.length > 1
+      ? `Para cada dia, indica se estás disponível em todo o horário (${horario}), só numa parte, ou se não podes.`
+      : `Indica se estás disponível em todo o horário (${horario}) ou só numa parte.`;
+    $('dispDiasList').innerHTML = dias.map(d=>{
+      let s = '', from = ev.timeStart || '', to = ev.timeEnd || '';
+      if(!semDias && atual[d]){ s = atual[d].s; if(s === 'parcial'){ from = atual[d].from || from; to = atual[d].to || to; } }
+      else if(semDias && inv && inv.response === 'disponivel') s = 'total';
+      else if(semDias && inv && inv.response === 'indisponivel') s = 'nao';
+      const opt = (v, txt) => `<label class="${s===v ? 'sel' : ''}"><input type="radio" name="dd-${d}" value="${v}" ${s===v ? 'checked' : ''}> ${txt}</label>`;
+      return `<div class="disp-dia" data-dia="${d}">
+        <div class="disp-dia-head">${(t => t.charAt(0).toUpperCase() + t.slice(1))(new Date(d+'T00:00:00').toLocaleDateString('pt-PT', { weekday:'long', day:'numeric', month:'long' }))}</div>
+        <div class="disp-opts">${opt('total', 'Todo o horário')}${opt('parcial', 'Só uma parte')}${opt('nao', 'Não posso')}</div>
+        <div class="disp-horas" style="display:${s==='parcial' ? 'flex' : 'none'};">das <input type="time" class="dd-from" value="${from}"> às <input type="time" class="dd-to" value="${to}"></div>
+      </div>`;
+    }).join('');
+    $('dispDiasList').querySelectorAll('.disp-dia').forEach(row=>{
+      row.querySelectorAll('input[type=radio]').forEach(r=> r.addEventListener('change', ()=> marcarDiaDisp(row, r.value)));
+    });
+    $('dispTodosSim').style.display = $('dispTodosNao').style.display = dias.length > 1 ? '' : 'none';
+    $('dispDiasErro').style.display = 'none';
+    $('dispDiasBackdrop').classList.add('show');
+  }
+  function marcarDiaDisp(row, v){
+    row.querySelectorAll('.disp-opts label').forEach(l=> l.classList.toggle('sel', l.querySelector('input').value === v));
+    const r = row.querySelector(`input[value="${v}"]`); if(r) r.checked = true;
+    row.querySelector('.disp-horas').style.display = v === 'parcial' ? 'flex' : 'none';
+    $('dispDiasErro').style.display = 'none';
+  }
+  $('dispTodosSim').addEventListener('click', ()=> $('dispDiasList').querySelectorAll('.disp-dia').forEach(r=> marcarDiaDisp(r, 'total')));
+  $('dispTodosNao').addEventListener('click', ()=> $('dispDiasList').querySelectorAll('.disp-dia').forEach(r=> marcarDiaDisp(r, 'nao')));
+  $('dispDiasCancel').addEventListener('click', ()=>{ dispDiasEventId = null; $('dispDiasBackdrop').classList.remove('show'); });
+  $('dispDiasSave').addEventListener('click', async ()=>{
+    const ev = dispDiasEventId ? eventById(dispDiasEventId) : null;
+    if(!ev) return;
+    const erro = (m)=>{ $('dispDiasErro').textContent = m; $('dispDiasErro').style.display = 'block'; };
+    const dias = {};
+    for(const row of $('dispDiasList').querySelectorAll('.disp-dia')){
+      const sel = row.querySelector('input[type=radio]:checked');
+      const nome = row.querySelector('.disp-dia-head').textContent;
+      if(!sel) return erro(`Responde a todos os dias (falta: ${nome}).`);
+      if(sel.value === 'parcial'){
+        const from = row.querySelector('.dd-from').value, to = row.querySelector('.dd-to').value;
+        if(!from || !to || from === to) return erro(`Indica o horário em que podes estar (${nome}).`);
+        dias[row.dataset.dia] = { s:'parcial', from, to };
+      }else dias[row.dataset.dia] = { s: sel.value };
+    }
+    const valores = Object.values(dias);
+    const algum = valores.some(d=> d.s !== 'nao');
+    const inv = ensureInvitation(ev.id, currentProviderId);
+    inv.days = (valores.length === 1 && valores[0].s !== 'parcial') ? {} : dias;
+    inv.response = algum ? 'disponivel' : 'indisponivel';
+    inv.respondedAt = new Date().toISOString();
+    const btn = $('dispDiasSave');
+    btn.disabled = true;
+    const ok = await gravarConvite(inv);
+    btn.disabled = false;
+    if(!ok) return erro('Não foi possível guardar. Tenta outra vez.');
+    $('dispDiasBackdrop').classList.remove('show');
+    dispDiasEventId = null;
+    showToast(algum ? 'Disponibilidade registada — obrigado!' : 'Indisponibilidade registada');
+    renderProviderAll();
+  });
+  document.addEventListener('click', (e)=>{
+    const b = e.target.closest('[data-action="prov-disp-dias"]');
+    if(!b) return;
+    e.preventDefault();
+    abrirDispDias(b.dataset.event);
   });
 
   // ---------------- Turnos: entrada e saída ----------------
@@ -1139,7 +1298,7 @@
       novosContainer.innerHTML = `<div style="overflow-x:auto;"><table>
         <thead><tr><th>Evento</th><th>Dia</th><th>Horário</th><th>Local</th><th>Honorário/h</th><th>Ações</th></tr></thead>
         <tbody>${novos.map(ev=>{
-          const dateDisplay = new Date(ev.date+'T00:00:00').toLocaleDateString('pt-PT');
+          const dateDisplay = dataEventoTxt(ev);
           const horario = (ev.timeStart||ev.timeEnd) ? `${ev.timeStart||'—'}–${ev.timeEnd||'—'}` : '—';
           const rate = suggestedRateFor(myArea, p, ev);
           return `<tr>
@@ -1148,12 +1307,7 @@
             <td>${horario}</td>
             <td>${escapeHtml(ev.location)}</td>
             <td>${fmtEuro(rate)}</td>
-            <td>
-              <div class="row-actions">
-                <button class="btn ghost small" data-action="prov-disp-sim" data-event="${ev.id}">Disponível</button>
-                <button class="btn danger small" data-action="prov-disp-nao" data-event="${ev.id}">Indisponível</button>
-              </div>
-            </td>
+            <td>${dispAcoesHtml(ev)}</td>
           </tr>`;
         }).join('')}</tbody>
       </table></div>`;
@@ -1264,7 +1418,7 @@
       <tbody>${upcoming.map(ev=>{
         const inv = getInvitation(ev.id, currentProviderId);
         const resp = inv ? inv.response : 'pendente';
-        const dateDisplay = new Date(ev.date+'T00:00:00').toLocaleDateString('pt-PT');
+        const dateDisplay = dataEventoTxt(ev);
         const horario = (ev.timeStart||ev.timeEnd) ? `${ev.timeStart||'—'}–${ev.timeEnd||'—'}` : '—';
         const rate = suggestedRateFor(p ? p.serviceType : '', p, ev);
         const needsText = AREAS.filter(a=>(ev.staffingNeeds||{})[a]>0).map(a=>`${areaShortLabel(a)} ${ev.staffingNeeds[a]}`).join(', ') || '—';
@@ -1276,13 +1430,8 @@
           <td>${escapeHtml(ev.location)}${ev.morada ? `<div style="font-size:12px;color:var(--ink-soft);">${escapeHtml(ev.morada)}</div>` : ''}</td>
           <td style="white-space:normal;">${escapeHtml(needsText)}</td>
           <td>${fmtEuro(rate)}</td>
-          <td>${respTag}</td>
-          <td>
-            <div class="row-actions">
-              <button class="btn ghost small" data-action="prov-disp-sim" data-event="${ev.id}">Disponível</button>
-              <button class="btn danger small" data-action="prov-disp-nao" data-event="${ev.id}">Indisponível</button>
-            </div>
-          </td>
+          <td>${respTag}${dispResumo(ev, inv) ? `<div style="font-size:12px;color:var(--ink-soft);margin-top:3px;">${escapeHtml(dispResumo(ev, inv))}</div>` : ''}</td>
+          <td>${dispAcoesHtml(ev)}</td>
         </tr>`;
       }).join('')}</tbody>
     </table></div>`;
@@ -1297,11 +1446,13 @@
   async function setProviderResponse(eventId, response){
     const inv = ensureInvitation(eventId, currentProviderId);
     inv.response = response;
+    inv.days = {};
     inv.respondedAt = new Date().toISOString();
-    await saveInvitations();
+    if(!(await gravarConvite(inv))){ showToast('Não foi possível guardar. Tenta outra vez.'); return; }
     showToast(response==='disponivel' ? 'Disponibilidade registada — obrigado!' : 'Indisponibilidade registada');
     renderProvDisponibilidades();
-    renderAlertas();
+    if(typeof renderAlertas === 'function') renderAlertas();
+    if(typeof renderProviderAll === 'function') renderProviderAll();
   }
 
   // ---------------- Assistências (prestador) ----------------
