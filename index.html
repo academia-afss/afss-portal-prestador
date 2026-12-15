@@ -1305,12 +1305,32 @@
   }
 
   // ---------------- Assistências (prestador) ----------------
+  // Evento a decorrer hoje: não cancelado, hoje está entre o 1.º e o último dia,
+  // e ainda não passou a hora de fim (eventos que passam a meia-noite contam até à hora de fim do dia seguinte).
+  function eventoFimReal(ev){
+    const ultimo = evFim(ev);
+    if(!ev.timeEnd) return new Date(ultimo+'T23:59:59');
+    let fim = new Date(`${ultimo}T${ev.timeEnd.slice(0,5)}:00`);
+    if(ev.timeStart && ev.timeEnd.slice(0,5) <= ev.timeStart.slice(0,5)) fim = new Date(fim.getTime() + 86400000);
+    return fim;
+  }
+  function eventoADecorrer(ev){
+    if(!ev || !ev.date) return false;
+    if((ev.status || 'confirmado') === 'cancelado') return false;
+    if(daysUntil(ev.date) > 0) return false;          // ainda não começou (dia futuro)
+    return new Date() <= eventoFimReal(ev);           // já terminou -> não aparece
+  }
   function renderProvAssistenciasEventoOptions(){
     const sel = $('pAssEvento');
-    const current = sel.value;
-    const sorted = events.slice().sort((a,b)=>b.date.localeCompare(a.date));
-    sel.innerHTML = '<option value="">— Seleciona o evento —</option>' +
-      sorted.map(ev=>`<option value="${ev.id}">${escapeHtml(ev.name)} — ${new Date(ev.date+'T00:00:00').toLocaleDateString('pt-PT')}</option>`).join('');
+    let current = sel.value;
+    const list = events.filter(eventoADecorrer)
+      .sort((a,b)=>(a.date+(a.timeStart||'')).localeCompare(b.date+(b.timeStart||'')));
+    if(!list.find(ev=>ev.id===current)) current = list.length===1 ? list[0].id : '';
+    sel.innerHTML = (list.length ? '<option value="">— Seleciona o evento a decorrer —</option>' : '<option value="">— Não há eventos a decorrer hoje —</option>') +
+      list.map(ev=>{
+        const horario = (ev.timeStart||ev.timeEnd) ? ` (${(ev.timeStart||'—').slice(0,5)}–${(ev.timeEnd||'—').slice(0,5)})` : '';
+        return `<option value="${ev.id}">${escapeHtml(ev.name)} — ${escapeHtml(ev.location||'')}${horario}</option>`;
+      }).join('');
     sel.value = current;
   }
   $('pAssEvento').addEventListener('change', renderProvAssistencias);
