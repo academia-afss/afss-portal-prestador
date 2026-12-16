@@ -485,6 +485,10 @@
           <div class="panel-head"><h2>Os meus honorários</h2></div>
           <div class="panel-body">
             <p class="hint" style="margin:0 0 14px 0;">Marca "Recibo emitido" depois de entregares o recibo à AFSS para pagamento.</p>
+            <div style="border:1px solid var(--line);border-left:3px solid var(--amber);padding:10px 12px;margin:0 0 14px 0;font-size:14px;">
+              <div style="font-size:12px;color:var(--ink-soft);margin-bottom:3px;">Dados para emitir o recibo verde (depois de a AFSS validar o teu horário)</div>
+              <strong>AFSS Formação, Saúde e Segurança, Lda</strong> · NIF <strong>519203500</strong>
+            </div>
             <div style="overflow-x:auto;">
             <table id="tblRecibos">
               <thead>
@@ -643,7 +647,8 @@
     id: r.id, eventId: r.event_id, providerId: r.provider_id, name: r.name,
     day: r.day, timeStart: r.time_start, timeEnd: r.time_end, local: r.local,
     area: r.area, rate: r.rate, absent: r.absent, absentReason: r.absent_reason,
-    notes: r.notes, receiptIssued: r.receipt_issued, notified: r.notified, checkinAt: r.checkin_at || null, checkoutAt: r.checkout_at || null, checkinBy: r.checkin_by || null, checkoutBy: r.checkout_by || null
+    notes: r.notes, receiptIssued: r.receipt_issued, notified: r.notified, checkinAt: r.checkin_at || null, checkoutAt: r.checkout_at || null, checkinBy: r.checkin_by || null, checkoutBy: r.checkout_by || null,
+    hoursValidatedAt: r.hours_validated_at || null, hoursValidatedBy: r.hours_validated_by || null
   });
   const toDbProvider = p => ({
     id: p.id, name: p.name, email: (p.email||'').trim().toLowerCase(), contact: p.contact || '', service_type: p.serviceType,
@@ -908,6 +913,8 @@
   }
   function eventoVariosDias(ev){ return diasDoEvento(ev).length > 1; }
   function diaCurto(d){ return new Date(d+'T00:00:00').toLocaleDateString('pt-PT', { weekday:'short', day:'2-digit', month:'2-digit' }).replace('.', ''); }
+  // Dados de faturação da AFSS para os recibos verdes dos colaboradores
+  const DADOS_FATURACAO_AFSS = { nome: 'AFSS Formação, Saúde e Segurança, Lda', nif: '519203500' };
   // Dia (jornada) do evento a decorrer agora: hoje, ou ontem se o evento passa da meia-noite e ainda não chegou a hora de fim
   function diaLocalISO(dt){ return new Date(dt.getTime() - dt.getTimezoneOffset()*60000).toISOString().slice(0,10); }
   function jornadaAtual(ev){
@@ -1161,6 +1168,16 @@
     if(rc.status === 'validado') return rc.paidAt ? '<span class="tag ok">Liquidado</span>' : rc.sentFinanceAt ? '<span class="tag ok">Validado · enviado ao financeiro</span>' : '<span class="tag ok">Validado</span>';
     if(rc.status === 'rejeitado') return '<span class="tag low">Rejeitado</span>';
     return '<span class="tag future">Por validar</span>';
+  }
+  // Estado da validação do horário, visto pelo colaborador
+  function validacaoProvHtml(s){
+    if(s.absent) return '';
+    if(s.hoursValidatedAt){
+      const temRecibo = !!receiptForStaff(s.id);
+      return `<div style="font-size:12px;color:var(--success);margin-bottom:5px;">✓ Horário validado${temRecibo ? '' : ' — já podes emitir o recibo'}</div>`;
+    }
+    if(s.day && s.day <= diaLocalISO(new Date())) return `<div style="font-size:12px;color:var(--ink-soft);margin-bottom:5px;">Horário por validar pela AFSS</div>`;
+    return '';
   }
   function reciboVerdeCellHtml(s){
     const rc = receiptForStaff(s.id);
@@ -1606,7 +1623,7 @@
         <td>${fmtEuro(rate)}</td>
         <td>${fmtEuro(val)}</td>
         <td><span class="toggle-pill ${s.receiptIssued?'yes':'no'}" data-action="prov-toggle-receipt" data-id="${s.id}">${s.receiptIssued?'Sim':'Não'}</span></td>
-        <td style="min-width:150px;">${reciboVerdeCellHtml(s)}</td>
+        <td style="min-width:150px;">${validacaoProvHtml(s)}${reciboVerdeCellHtml(s)}</td>
       </tr>`;
     }).join('');
     $('provTotalReceber').textContent = fmtEuro(totalVal);
