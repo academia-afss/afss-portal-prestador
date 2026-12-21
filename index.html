@@ -346,6 +346,7 @@
   </div>
 
   <main id="providerMainContent" style="display:none;">
+    <div id="provDocsAviso"></div>
 
     <!-- ============ DISPONIBILIDADES ============ -->
     <div id="provTurnosHoje"></div>
@@ -1169,6 +1170,8 @@
   // ---------------- Recibos verdes ----------------
   // ---------------- Documentos do colaborador (cartão profissional, comprovativo de IBAN, seguro) ----------------
   const TIPOS_DOCUMENTO = [
+    { id:'documento_identificacao', nome:'Documento de identificação', obrigatorio:true },
+    { id:'registo_criminal', nome:'Registo criminal', obrigatorio:true },
     { id:'cartao_profissional', nome:'Cartão profissional' },
     { id:'comprovativo_iban', nome:'Comprovativo de IBAN' },
     { id:'seguro_acidentes', nome:'Seguro de acidentes de trabalho' }
@@ -1191,11 +1194,13 @@
     return documentos.find(d=> d.email === email && d.docType === tipo) || null;
   }
   function documentosEmFalta(email){ return TIPOS_DOCUMENTO.filter(t=> !documentoAtual(email, t.id)).length; }
+  // Nomes dos documentos obrigatórios que ainda faltam
+  function obrigatoriosEmFalta(email){ return TIPOS_DOCUMENTO.filter(t=> t.obrigatorio && !documentoAtual(email, t.id)).map(t=> t.nome); }
   function documentosListaHtml(email){
     return TIPOS_DOCUMENTO.map(t=>{
       const d = documentoAtual(email, t.id);
       return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;">
-        <div><strong>${t.nome}</strong><div style="font-size:12px;margin-top:2px;color:${d ? 'var(--success)' : 'var(--ink-soft)'};">${d ? `✓ Carregado em ${new Date(d.uploadedAt).toLocaleDateString('pt-PT')}` : 'Em falta'}</div></div>
+        <div><strong>${t.nome}</strong>${t.obrigatorio ? ' <span class="tag low" style="font-size:11px;padding:2px 7px;vertical-align:middle;">Obrigatório</span>' : ''}<div style="font-size:12px;margin-top:2px;color:${d ? 'var(--success)' : (t.obrigatorio ? 'var(--danger)' : 'var(--ink-soft)')};">${d ? `✓ Carregado em ${new Date(d.uploadedAt).toLocaleDateString('pt-PT')}` : 'Em falta'}</div></div>
         <div class="row-actions" style="margin:0;">
           ${d ? `<button type="button" class="btn ghost small" data-action="ver-doc" data-path="${escapeHtml(d.filePath)}">Ver</button>` : ''}
           <button type="button" class="btn ${d ? 'ghost' : 'amber'} small" data-action="up-doc" data-email="${escapeHtml(email)}" data-tipo="${t.id}">${d ? 'Substituir' : 'Carregar'}</button>
@@ -1208,7 +1213,20 @@
     if(!box) return;
     const p = providers.find(x=>x.id===currentProviderId);
     box.innerHTML = (p && p.email) ? documentosListaHtml(p.email) : '<p class="hint">Inicia sessão para veres os teus documentos.</p>';
+    const aviso = $('provDocsAviso');
+    if(aviso){
+      const falta = (p && p.email) ? obrigatoriosEmFalta(p.email) : [];
+      aviso.innerHTML = falta.length
+        ? `<div style="max-width:1180px;margin:18px auto 18px;padding:12px 16px;border:1px solid var(--danger);background:var(--danger-bg);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <span><strong>Documentos obrigatórios em falta:</strong> ${falta.map(escapeHtml).join(' e ')}.</span>
+            <button type="button" class="btn amber small" data-action="ir-documentos">Carregar agora</button>
+          </div>`
+        : '';
+    }
   }
+  document.addEventListener('click', (e)=>{
+    if(e.target.closest('[data-action="ir-documentos"]')){ e.preventDefault(); switchPView('documentos-p'); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  });
   function renderDocsPendente(){
     const box = document.getElementById('docsPendenteBox');
     if(!box) return;
@@ -1581,7 +1599,8 @@
       });
     }
 
-    const badgeCount = novos.length + recibosPendentes.length;
+    const pBadge = providers.find(x=>x.id===currentProviderId);
+    const badgeCount = novos.length + recibosPendentes.length + ((pBadge && pBadge.email && obrigatoriosEmFalta(pBadge.email).length) ? 1 : 0);
     const badge = $('navBadgeAlertasP');
     if(badgeCount > 0){
       badge.textContent = badgeCount;
