@@ -639,6 +639,7 @@
     id: e.id, name: e.name, service_type: e.serviceType, date: e.date,
     time_start: e.timeStart, time_end: e.timeEnd, location: e.location, morada: e.morada || '', status: e.status || 'confirmado', date_end: e.dateEnd || null,
     rate: e.rate, staffing_needs: e.staffingNeeds || {}, area_rates: e.areaRates || {},
+    meal_allowance: (e.mealAllowance != null && e.mealAllowance !== '' && Number(e.mealAllowance) > 0) ? Number(e.mealAllowance) : null,
     invoice_sent: !!e.invoiceSent, fees_paid: !!e.feesPaid, receipt_issued: !!e.receiptIssued,
     billing_notes: e.billingNotes || '', created_at: e.createdAt || new Date().toISOString()
   });
@@ -646,6 +647,7 @@
     id: r.id, name: r.name, serviceType: r.service_type, date: r.date,
     timeStart: r.time_start, timeEnd: r.time_end, location: r.location, morada: r.morada || '', status: r.status || 'confirmado', dateEnd: r.date_end || '',
     rate: r.rate, staffingNeeds: r.staffing_needs || {}, areaRates: r.area_rates || {},
+    mealAllowance: (r.meal_allowance != null && Number(r.meal_allowance) > 0) ? Number(r.meal_allowance) : null,
     invoiceSent: r.invoice_sent, feesPaid: r.fees_paid, receiptIssued: r.receipt_issued,
     billingNotes: r.billing_notes, notes: r.notes || '', createdAt: r.created_at
   });
@@ -808,7 +810,7 @@
   function staffValue(s){
     const ev = eventById(s.eventId);
     const rate = (s.rate !== undefined && s.rate !== null && s.rate !== '') ? parseFloat(s.rate) : (ev ? ev.rate : 25);
-    return staffHours(s) * rate;
+    return staffHours(s) * rate + staffSubsidio(s);
   }
   function eventById(id){ return events.find(e=>e.id===id); }
   function assistencesForEvent(id){ return assistances.filter(a=>a.eventId===id); }
@@ -953,6 +955,10 @@
     const chave = a => diaAss(a, ev) + '|' + ((cruza && (a.time||'') < ini) ? '1' : '0') + (a.time||'');
     return list.slice().sort((a,b)=> chave(a).localeCompare(chave(b)));
   }
+  // Subsídio de alimentação do evento: € por dia e por colaborador (0 = sem subsídio)
+  function subsidioDia(ev){ const v = ev ? parseFloat(ev.mealAllowance) : NaN; return (!isNaN(v) && v > 0) ? v : 0; }
+  function staffSubsidio(s){ return (!s || s.absent) ? 0 : subsidioDia(eventById(s.eventId)); }
+  function subsidioNotaHtml(v){ return v > 0 ? `<div style="font-size:12px;color:var(--ink-soft);margin-top:3px;">inclui ${fmtEuro(v)} de subsídio de alimentação</div>` : ''; }
   // Valor total a receber no evento (horas por dia x dias x valor/hora), mostrado ao colaborador em vez do valor/hora
   function valorTotalEvento(ev, rate){
     if(!ev) return null;
@@ -960,13 +966,15 @@
     const horasDia = hoursFromShift(ev.date, ev.timeStart, ev.timeEnd);
     if(!horasDia || isNaN(r)) return null;
     const dias = diasDoEvento(ev).length || 1;
-    const porDia = horasDia * r;
-    return { total: porDia * dias, porDia, dias };
+    const sub = subsidioDia(ev);
+    const porDia = horasDia * r + sub;
+    return { total: porDia * dias, porDia, dias, sub };
   }
   function valorTotalHtml(ev, rate){
     const v = valorTotalEvento(ev, rate);
     if(!v) return '<span style="color:var(--ink-soft);">A confirmar</span>';
-    return `<strong>${fmtEuro(v.total)}</strong>` + (v.dias > 1 ? `<div style="font-size:12px;color:var(--ink-soft);margin-top:3px;">${fmtEuro(v.porDia)} por dia × ${v.dias} dias</div>` : '');
+    return `<strong>${fmtEuro(v.total)}</strong>` + (v.dias > 1 ? `<div style="font-size:12px;color:var(--ink-soft);margin-top:3px;">${fmtEuro(v.porDia)} por dia × ${v.dias} dias</div>` : '')
+      + (v.sub > 0 ? `<div style="font-size:12px;color:var(--ink-soft);margin-top:3px;">inclui ${fmtEuro(v.sub)}${v.dias > 1 ? '/dia' : ''} de subsídio de alimentação</div>` : '');
   }
   function dataEventoTxt(ev){
     const dias = diasDoEvento(ev);
@@ -1312,7 +1320,7 @@
     if(st && st.providerId){ const rc = receiptForGroup(st.eventId, st.providerId); if(rc) return rc; }
     return receipts.find(r=>r.staffId===staffId) || null;
   }
-  function valorGrupo(regs){ return regs.reduce((t,x)=> t + (x.absent ? 0 : staffHours(x) * ((x.rate !== undefined && x.rate !== null && x.rate !== '') ? parseFloat(x.rate) : ((eventById(x.eventId)||{}).rate ?? 25))), 0); }
+  function valorGrupo(regs){ return regs.reduce((t,x)=> t + (x.absent ? 0 : staffHours(x) * ((x.rate !== undefined && x.rate !== null && x.rate !== '') ? parseFloat(x.rate) : ((eventById(x.eventId)||{}).rate ?? 25)) + staffSubsidio(x)), 0); }
   function diasGrupoTxt(regs){
     const dias = [...new Set(regs.map(x=>x.day).filter(Boolean))].sort();
     if(!dias.length) return '';
@@ -1788,7 +1796,8 @@
       const ev = eventById(s.eventId);
       const h = staffHours(s);
       const rate = (s.rate !== undefined && s.rate !== null) ? s.rate : (ev?ev.rate:25);
-      const val = h * rate;
+      const sub = staffSubsidio(s);
+      const val = h * rate + sub;
       totalVal += val;
       const dateDisplay = s.day ? new Date(s.day+'T00:00:00').toLocaleDateString('pt-PT') : '—';
       return `<tr>
@@ -1799,7 +1808,7 @@
         <td>${escapeHtml(s.local||(ev?ev.location:'')||'—')}${ev&&ev.morada ? `<div style="font-size:12px;color:var(--ink-soft);">${escapeHtml(ev.morada)}</div>` : ''}</td>
         <td>${fmtHours(h)}</td>
         <td>${fmtEuro(rate)}</td>
-        <td>${fmtEuro(val)}</td>
+        <td>${fmtEuro(val)}${subsidioNotaHtml(sub)}</td>
         ${i === 0 ? `<td rowspan="${nDias}"><span class="toggle-pill ${emitido?'yes':'no'}" data-action="prov-toggle-receipt" data-id="${s.id}">${emitido?'Sim':'Não'}</span></td>
         <td rowspan="${nDias}" style="min-width:170px;vertical-align:middle;">${resumoGrupo}${validacaoProvHtml(s)}${reciboVerdeCellHtml(s)}</td>` : ''}
       </tr>`;
