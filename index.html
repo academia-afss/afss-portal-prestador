@@ -335,6 +335,7 @@
       <button class="p-nav-tab" data-pview="alertas-p">Alertas<span class="nav-badge" id="navBadgeAlertasP" style="display:none;"></span></button>
       <button class="p-nav-tab" data-pview="assistencias-p">Assistências</button>
       <button class="p-nav-tab" data-pview="recibos">Eventos</button>
+      <button class="p-nav-tab" data-pview="documentos-p">Documentos</button>
       <button class="p-nav-tab" data-pview="stock-p">Stock</button>
     </nav>
   </header>
@@ -507,6 +508,16 @@
     </section>
 
     <!-- ============ STOCK (prestador) ============ -->
+    <section class="pview" id="pview-documentos-p">
+      <div class="panel">
+        <div class="panel-head"><h2>Os meus documentos</h2></div>
+        <div class="panel-body">
+          <p class="hint" style="margin:0 0 6px 0;">Carrega aqui os teus documentos (PDF ou fotografia). Só tu e a gestão da AFSS os conseguem ver.</p>
+          <div id="provDocumentosContainer"></div>
+        </div>
+      </div>
+    </section>
+
     <section class="pview" id="pview-stock-p">
       <div class="panel plum">
         <div class="panel-head"><h2>Movimentar stock</h2></div>
@@ -711,6 +722,7 @@
     }
     await loadEventNotes();
     await loadReceipts();
+    await loadDocumentos();
   }
 
   // Observações dos eventos: tabela protegida (só gestores e colaboradores alocados as conseguem ler)
@@ -771,6 +783,7 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'invitations' }, scheduleRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'event_notes' }, scheduleRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'staff_receipts' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'provider_documents' }, scheduleRefresh)
       .subscribe();
   }
 
@@ -850,7 +863,7 @@
 
   function applyProviderSession(session){
     const email = session && session.user && session.user.email ? session.user.email.toLowerCase() : null;
-    if(email && notesLoadedFor !== email){ notesLoadedFor = email; Promise.all([loadEventNotes(), loadReceipts()]).then(()=>{ renderProviderAll(); }); }
+    if(email && notesLoadedFor !== email){ notesLoadedFor = email; Promise.all([loadEventNotes(), loadReceipts(), loadDocumentos()]).then(()=>{ renderProviderAll(); renderDocsPendente(); }); }
     if(!email && notesLoadedFor){ notesLoadedFor = null; receipts = []; events.forEach(ev=>{ ev.notes = ''; }); }
     const p = email ? providers.find(x => (x.email||'').toLowerCase() === email) : null;
     currentProviderId = p ? p.id : null;
@@ -865,7 +878,9 @@
 
     if(session && !p){
       $('providerGreeting').textContent = `Sessão iniciada como ${email}, mas não encontrei nenhum prestador com este email. Pede à gestão para o adicionar.`;
-      $('providerLoggedOutScreen').innerHTML = `<p style="font-size:16px;margin-bottom:6px;">Pedido enviado à gestão.</p><p style="font-size:13.5px;">Criámos a tua conta com o email <strong>${escapeHtml(email)}</strong>, mas ainda falta a gestão aprovar o teu acesso. Assim que aprovarem, entra normalmente com este email e password.</p>`;
+      $('providerLoggedOutScreen').innerHTML = `<p style="font-size:16px;margin-bottom:6px;">Pedido enviado à gestão.</p><p style="font-size:13.5px;">Criámos a tua conta com o email <strong>${escapeHtml(email)}</strong>, mas ainda falta a gestão aprovar o teu acesso. Assim que aprovarem, entra normalmente com este email e password.</p>`
+        + `<div id="docsPendenteBox" data-email="${escapeHtml(email)}" style="text-align:left;margin-top:22px;padding-top:16px;border-top:1px solid var(--line);"></div>`;
+      renderDocsPendente();
       registerPendingSignup(email);
     }else if(p){
       $('providerGreeting').textContent = `Olá, ${p.name}!`;
@@ -1152,6 +1167,103 @@
   setInterval(()=>{ if(document.visibilityState === 'visible'){ renderProvTurnosHoje(); if(typeof renderTurnosHoje === 'function') renderTurnosHoje(); } }, 60000);
 
   // ---------------- Recibos verdes ----------------
+  // ---------------- Documentos do colaborador (cartão profissional, comprovativo de IBAN, seguro) ----------------
+  const TIPOS_DOCUMENTO = [
+    { id:'cartao_profissional', nome:'Cartão profissional' },
+    { id:'comprovativo_iban', nome:'Comprovativo de IBAN' },
+    { id:'seguro_acidentes', nome:'Seguro de acidentes de trabalho' }
+  ];
+  var documentos = [];   // o mais recente de cada tipo é o que conta (as versões anteriores ficam guardadas)
+  const fromDbDocumento = r => ({ id: r.id, email: (r.email||'').toLowerCase(), docType: r.doc_type, filePath: r.file_path, fileName: r.file_name,
+    mime: r.mime, uploadedAt: r.uploaded_at, uploadedBy: r.uploaded_by });
+  async function loadDocumentos(){
+    if(!sb) return;
+    try{
+      const { data, error } = await sb.from('provider_documents').select('*').order('uploaded_at', { ascending: false });
+      if(error){ console.error('Documentos', error); return; }
+      documentos = (data||[]).map(fromDbDocumento);
+    }catch(err){ console.error('Erro ao carregar documentos', err); }
+  }
+  // Pasta dos ficheiros de cada pessoa (tem de corresponder à regra de acesso da base de dados)
+  function pastaDocumentos(email){ return String(email||'').toLowerCase().replace('@', '_at_').replace(/[^a-z0-9._-]/g, '_'); }
+  function documentoAtual(email, tipo){
+    email = String(email||'').toLowerCase();
+    return documentos.find(d=> d.email === email && d.docType === tipo) || null;
+  }
+  function documentosEmFalta(email){ return TIPOS_DOCUMENTO.filter(t=> !documentoAtual(email, t.id)).length; }
+  function documentosListaHtml(email){
+    return TIPOS_DOCUMENTO.map(t=>{
+      const d = documentoAtual(email, t.id);
+      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;">
+        <div><strong>${t.nome}</strong><div style="font-size:12px;margin-top:2px;color:${d ? 'var(--success)' : 'var(--ink-soft)'};">${d ? `✓ Carregado em ${new Date(d.uploadedAt).toLocaleDateString('pt-PT')}` : 'Em falta'}</div></div>
+        <div class="row-actions" style="margin:0;">
+          ${d ? `<button type="button" class="btn ghost small" data-action="ver-doc" data-path="${escapeHtml(d.filePath)}">Ver</button>` : ''}
+          <button type="button" class="btn ${d ? 'ghost' : 'amber'} small" data-action="up-doc" data-email="${escapeHtml(email)}" data-tipo="${t.id}">${d ? 'Substituir' : 'Carregar'}</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+  function renderProvDocumentos(){
+    const box = $('provDocumentosContainer');
+    if(!box) return;
+    const p = providers.find(x=>x.id===currentProviderId);
+    box.innerHTML = (p && p.email) ? documentosListaHtml(p.email) : '<p class="hint">Inicia sessão para veres os teus documentos.</p>';
+  }
+  function renderDocsPendente(){
+    const box = document.getElementById('docsPendenteBox');
+    if(!box) return;
+    box.innerHTML = `<p style="font-size:14px;font-weight:600;margin:0 0 4px;">Enquanto esperas, carrega os teus documentos</p>`
+      + `<p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 6px;">PDF ou fotografia. Só tu e a gestão da AFSS os conseguem ver.</p>`
+      + documentosListaHtml(box.dataset.email);
+  }
+  function renderDocumentosTudo(){
+    renderProvDocumentos();
+    renderDocsPendente();
+    if(typeof renderDocsModal === 'function') renderDocsModal();
+    if(typeof renderPrestadores === 'function' && typeof isAdminUnlocked === 'function' && isAdminUnlocked()){ renderPrestadores(); renderPendingSignups(); }
+  }
+  async function uploadDocumento(email, tipo){
+    email = String(email||'').toLowerCase();
+    if(!sb || !email){ showToast('Sem ligação. Tenta outra vez.'); return; }
+    const t = TIPOS_DOCUMENTO.find(x=>x.id===tipo);
+    if(!t) return;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/pdf,image/*';
+    input.onchange = async ()=>{
+      const file = input.files && input.files[0];
+      if(!file) return;
+      if(file.size > 10*1024*1024){ showToast('O ficheiro tem mais de 10 MB. Envia um PDF ou foto mais pequeno.'); return; }
+      showToast('A carregar o documento…');
+      const ext = ((file.name.split('.').pop() || 'pdf').toLowerCase().replace(/[^a-z0-9]/g,'')) || 'pdf';
+      const caminho = `${pastaDocumentos(email)}/${tipo}-${Date.now()}.${ext}`;
+      const { error: upErr } = await sb.storage.from('documentos').upload(caminho, file, { contentType: file.type || 'application/octet-stream' });
+      if(upErr){ console.error(upErr); showToast('Não foi possível carregar o documento. Confirma que é PDF ou imagem e tenta outra vez.'); return; }
+      let quem = '';
+      try{ const { data: ss } = await sb.auth.getSession(); quem = (ss && ss.session && ss.session.user && ss.session.user.email) || ''; }catch(e){ /* sem sessão */ }
+      const { error } = await sb.from('provider_documents').insert({ email, doc_type: tipo, file_path: caminho, file_name: file.name, mime: file.type || null,
+        uploaded_at: new Date().toISOString(), uploaded_by: quem || null });
+      if(error){ console.error(error); showToast('Não foi possível registar o documento. Tenta outra vez.'); return; }
+      await loadDocumentos();
+      renderDocumentosTudo();
+      showToast(`${t.nome}: documento carregado`);
+    };
+    input.click();
+  }
+  async function verDocumento(caminho){
+    if(!sb || !caminho) return;
+    const w = window.open('', '_blank');
+    const { data, error } = await sb.storage.from('documentos').createSignedUrl(caminho, 600);
+    if(error || !data || !data.signedUrl){ if(w) w.close(); showToast('Não foi possível abrir o documento.'); return; }
+    if(w) w.location.href = data.signedUrl; else window.location.href = data.signedUrl;
+  }
+  document.addEventListener('click', (e)=>{
+    const up = e.target.closest('[data-action="up-doc"]');
+    if(up){ e.preventDefault(); uploadDocumento(up.dataset.email, up.dataset.tipo); return; }
+    const ver = e.target.closest('[data-action="ver-doc"]');
+    if(ver){ e.preventDefault(); verDocumento(ver.dataset.path); }
+  });
+
   var receipts = [];
   const fromDbReceipt = r => ({ id: r.id, staffId: r.staff_id, providerId: r.provider_id, eventId: r.event_id, filePath: r.file_path, fileName: r.file_name,
     mime: r.mime, uploadedAt: r.uploaded_at, status: r.status, rejectReason: r.reject_reason, validatedBy: r.validated_by, validatedAt: r.validated_at, sentFinanceAt: r.sent_finance_at, paidAt: r.paid_at, paidBy: r.paid_by });
@@ -1163,7 +1275,32 @@
       receipts = (data||[]).map(fromDbReceipt);
     }catch(err){ console.error('Erro ao carregar recibos', err); }
   }
-  function receiptForStaff(staffId){ return receipts.find(r=>r.staffId===staffId) || null; }
+  // Recibos verdes: um recibo por colaborador e por evento (num evento de vários dias, um só recibo para todos os dias)
+  function staffDoColabNoEvento(eventId, providerId){
+    return staff.filter(x=> x.eventId===eventId && x.providerId===providerId)
+      .sort((a,b)=> (a.day||'').localeCompare(b.day||'') || (a.timeStart||'').localeCompare(b.timeStart||''));
+  }
+  function receiptsForEventProvider(eventId, providerId){
+    return receipts.filter(r=> r.eventId===eventId && r.providerId===providerId)
+      .sort((a,b)=> String(b.uploadedAt||'').localeCompare(String(a.uploadedAt||'')));
+  }
+  // Recibo principal do grupo: o validado, senão o que aguarda validação, senão o mais recente
+  function receiptForGroup(eventId, providerId){
+    const lst = receiptsForEventProvider(eventId, providerId);
+    return lst.find(r=>r.status==='validado') || lst.find(r=>r.status==='pendente') || lst[0] || null;
+  }
+  function receiptForStaff(staffId){
+    const st = staff.find(x=>x.id===staffId);
+    if(st && st.providerId){ const rc = receiptForGroup(st.eventId, st.providerId); if(rc) return rc; }
+    return receipts.find(r=>r.staffId===staffId) || null;
+  }
+  function valorGrupo(regs){ return regs.reduce((t,x)=> t + (x.absent ? 0 : staffHours(x) * ((x.rate !== undefined && x.rate !== null && x.rate !== '') ? parseFloat(x.rate) : ((eventById(x.eventId)||{}).rate ?? 25))), 0); }
+  function diasGrupoTxt(regs){
+    const dias = [...new Set(regs.map(x=>x.day).filter(Boolean))].sort();
+    if(!dias.length) return '';
+    const f = d => new Date(d+'T00:00:00').toLocaleDateString('pt-PT');
+    return dias.length === 1 ? f(dias[0]) : `${dias.length} dias · ${f(dias[0]).slice(0,5)} a ${f(dias[dias.length-1])}`;
+  }
   function receiptTagHtml(rc){
     if(rc.status === 'validado') return rc.paidAt ? '<span class="tag ok">Liquidado</span>' : rc.sentFinanceAt ? '<span class="tag ok">Validado · enviado ao financeiro</span>' : '<span class="tag ok">Validado</span>';
     if(rc.status === 'rejeitado') return '<span class="tag low">Rejeitado</span>';
@@ -1171,12 +1308,15 @@
   }
   // Estado da validação do horário, visto pelo colaborador
   function validacaoProvHtml(s){
-    if(s.absent) return '';
-    if(s.hoursValidatedAt){
+    const g = (s.providerId ? staffDoColabNoEvento(s.eventId, s.providerId) : [s]).filter(x=> !x.absent);
+    if(!g.length) return '';
+    const validados = g.filter(x=> x.hoursValidatedAt).length;
+    if(validados === g.length){
       const temRecibo = !!receiptForStaff(s.id);
       return `<div style="font-size:12px;color:var(--success);margin-bottom:5px;">✓ Horário validado${temRecibo ? '' : ' — já podes emitir o recibo'}</div>`;
     }
-    if(s.day && s.day <= diaLocalISO(new Date())) return `<div style="font-size:12px;color:var(--ink-soft);margin-bottom:5px;">Horário por validar pela AFSS</div>`;
+    if(validados) return `<div style="font-size:12px;color:var(--ink-soft);margin-bottom:5px;">Horário validado em ${validados} de ${g.length} dias</div>`;
+    if(g[0].day && g[0].day <= diaLocalISO(new Date())) return `<div style="font-size:12px;color:var(--ink-soft);margin-bottom:5px;">Horário por validar pela AFSS</div>`;
     return '';
   }
   function reciboVerdeCellHtml(s){
@@ -1199,11 +1339,15 @@
       if(file.size > 10*1024*1024){ showToast('O ficheiro tem mais de 10 MB. Envia um PDF ou foto mais pequeno.'); return; }
       showToast('A carregar o recibo…');
       const ext = ((file.name.split('.').pop() || 'pdf').toLowerCase().replace(/[^a-z0-9]/g,'')) || 'pdf';
-      const path = `${s.id}/${Date.now()}.${ext}`;
+      // Um só recibo por evento: substitui o recibo do evento (se ainda não estiver validado) ou fica associado ao 1.º dia
+      const grupo = s.providerId ? staffDoColabNoEvento(s.eventId, s.providerId) : [s];
+      const anterior = receiptForStaff(s.id);
+      if(anterior && anterior.status === 'validado'){ showToast('O recibo deste evento já foi validado. Se precisares de o alterar, fala com a gestão.'); return; }
+      const staffIdRecibo = anterior ? anterior.staffId : (grupo[0] || s).id;
+      const path = `${staffIdRecibo}/${Date.now()}.${ext}`;
       const { error: upErr } = await sb.storage.from('recibos').upload(path, file, { contentType: file.type || 'application/octet-stream' });
       if(upErr){ console.error(upErr); showToast('Não foi possível carregar o recibo. Confirma que é PDF ou imagem e tenta outra vez.'); return; }
-      const anterior = receiptForStaff(s.id);
-      const row = { staff_id: s.id, provider_id: s.providerId, event_id: s.eventId, file_path: path, file_name: file.name, mime: file.type || null,
+      const row = { staff_id: staffIdRecibo, provider_id: s.providerId, event_id: s.eventId, file_path: path, file_name: file.name, mime: file.type || null,
         uploaded_at: new Date().toISOString(), status: 'pendente', reject_reason: null, validated_by: null, validated_at: null, sent_finance_at: null, sent_by: null, paid_at: null, paid_by: null };
       const { error } = await sb.from('staff_receipts').upsert(row, { onConflict: 'staff_id' });
       if(error){
@@ -1213,7 +1357,7 @@
         return;
       }
       if(anterior && anterior.filePath && anterior.filePath !== path) sb.storage.from('recibos').remove([anterior.filePath]);
-      if(!s.receiptIssued){ s.receiptIssued = true; await saveStaff(); }
+      if(grupo.some(x=> !x.receiptIssued)){ grupo.forEach(x=>{ x.receiptIssued = true; }); await saveStaff(); }
       await loadReceipts();
       if(typeof renderProviderAll === 'function') renderProviderAll();
       if(typeof renderRecibosFat === 'function') renderRecibosFat();
@@ -1327,6 +1471,7 @@
   }
 
   function renderProviderAll(){
+    renderProvDocumentos();
     checkNewAllocations();
     renderProvTurnosHoje();
     renderProvDisponibilidades();
@@ -1399,8 +1544,14 @@
     }
 
     // 3. Recibos pendentes (eventos já concluídos)
-    const recibosPendentes = staff.filter(s=>s.providerId===currentProviderId && s.day && daysUntil(s.day) < 0 && !s.receiptIssued)
-      .sort((a,b)=>(b.day||'').localeCompare(a.day||''));
+    const gruposColab = {};
+    staff.filter(s=>s.providerId===currentProviderId).forEach(s=>{ (gruposColab[s.eventId] = gruposColab[s.eventId] || []).push(s); });
+    // Um recibo por evento: aparece depois do último dia do evento, enquanto faltar o recibo
+    const recibosPendentes = Object.values(gruposColab).map(g=> g.sort((a,b)=>(a.day||'').localeCompare(b.day||'')))
+      .filter(g=> g[g.length-1].day && daysUntil(g[g.length-1].day) < 0 && g.some(x=> !x.receiptIssued) && g.some(x=> !x.absent)
+        && !(receiptForStaff(g[0].id) && receiptForStaff(g[0].id).status !== 'rejeitado'))
+      .map(g=> Object.assign({}, g[0], { _grupo: g }))
+      .sort((a,b)=>(b._grupo[b._grupo.length-1].day||'').localeCompare(a._grupo[a._grupo.length-1].day||''));
     const recibosContainer = $('provAlertasRecibosContainer');
     if(recibosPendentes.length === 0){
       recibosContainer.innerHTML = `<div class="empty-state"><p>Sem recibos pendentes — está tudo em dia.</p></div>`;
@@ -1409,10 +1560,8 @@
         <thead><tr><th>Evento</th><th>Dia</th><th>Valor a receber</th><th>Ação</th></tr></thead>
         <tbody>${recibosPendentes.map(s=>{
           const ev = eventById(s.eventId);
-          const h = staffHours(s);
-          const rate = (s.rate !== undefined && s.rate !== null) ? s.rate : (ev?ev.rate:25);
-          const val = h * rate;
-          const dateDisplay = new Date(s.day+'T00:00:00').toLocaleDateString('pt-PT');
+          const val = valorGrupo(s._grupo);
+          const dateDisplay = diasGrupoTxt(s._grupo);
           return `<tr>
             <td><strong>${escapeHtml(ev?ev.name:'—')}</strong>${ev&&ev.notes ? `<div class="ev-notes">${escapeHtml(ev.notes)}</div>` : ''}</td>
             <td>${dateDisplay}</td>
@@ -1425,7 +1574,7 @@
         b.addEventListener('click', async ()=>{
           const s = staff.find(x=>x.id===b.dataset.id);
           if(!s) return;
-          s.receiptIssued = true;
+          staffDoColabNoEvento(s.eventId, s.providerId).forEach(x=>{ x.receiptIssued = true; });
           await saveStaff();
           renderProviderAll();
         });
@@ -1596,7 +1745,7 @@
   // ---------------- Recibos ----------------
   function renderProvRecibos(){
     if(providerGuard('provNoIdEmpty3','provRecibosContent')) return;
-    const list = staff.filter(s=>s.providerId===currentProviderId).slice().sort((a,b)=>(b.day||'').localeCompare(a.day||''));
+    const list = staff.filter(s=>s.providerId===currentProviderId);
     const tbody = document.querySelector('#tblRecibos tbody');
     if(list.length===0){
       tbody.innerHTML = `<tr class="empty-row"><td colspan="10">Ainda não tens registos de trabalho associados.</td></tr>`;
@@ -1605,13 +1754,23 @@
       return;
     }
     let totalVal = 0, pendCount = 0;
-    tbody.innerHTML = list.map(s=>{
+    // Um recibo por evento: os dias do mesmo evento ficam juntos e partilham as colunas do recibo
+    const porEvento = {};
+    list.forEach(s=>{ (porEvento[s.eventId] = porEvento[s.eventId] || []).push(s); });
+    const grupos = Object.values(porEvento)
+      .map(g=> g.sort((a,b)=> (a.day||'').localeCompare(b.day||'') || (a.timeStart||'').localeCompare(b.timeStart||'')))
+      .sort((a,b)=> (b[b.length-1].day||'').localeCompare(a[a.length-1].day||''));
+    tbody.innerHTML = grupos.map(g=>{
+      const emitido = g.every(x=> x.receiptIssued);
+      if(!emitido) pendCount++;
+      const nDias = g.length;
+      const resumoGrupo = nDias > 1 ? `<div style="font-size:12px;color:var(--ink-soft);margin-bottom:5px;">Um só recibo para o evento: ${fmtEuro(valorGrupo(g))} (${nDias} dias)</div>` : '';
+      return g.map((s, i)=>{
       const ev = eventById(s.eventId);
       const h = staffHours(s);
       const rate = (s.rate !== undefined && s.rate !== null) ? s.rate : (ev?ev.rate:25);
       const val = h * rate;
       totalVal += val;
-      if(!s.receiptIssued) pendCount++;
       const dateDisplay = s.day ? new Date(s.day+'T00:00:00').toLocaleDateString('pt-PT') : '—';
       return `<tr>
         <td><strong>${escapeHtml(ev?ev.name:'—')}</strong>${ev&&ev.notes ? `<div class="ev-notes">${escapeHtml(ev.notes)}</div>` : ''}</td>
@@ -1622,9 +1781,10 @@
         <td>${fmtHours(h)}</td>
         <td>${fmtEuro(rate)}</td>
         <td>${fmtEuro(val)}</td>
-        <td><span class="toggle-pill ${s.receiptIssued?'yes':'no'}" data-action="prov-toggle-receipt" data-id="${s.id}">${s.receiptIssued?'Sim':'Não'}</span></td>
-        <td style="min-width:150px;">${validacaoProvHtml(s)}${reciboVerdeCellHtml(s)}</td>
+        ${i === 0 ? `<td rowspan="${nDias}"><span class="toggle-pill ${emitido?'yes':'no'}" data-action="prov-toggle-receipt" data-id="${s.id}">${emitido?'Sim':'Não'}</span></td>
+        <td rowspan="${nDias}" style="min-width:170px;vertical-align:middle;">${resumoGrupo}${validacaoProvHtml(s)}${reciboVerdeCellHtml(s)}</td>` : ''}
       </tr>`;
+      }).join('');
     }).join('');
     $('provTotalReceber').textContent = fmtEuro(totalVal);
     $('provTotalPendenteRecibo').textContent = pendCount;
@@ -1633,7 +1793,9 @@
       el.addEventListener('click', async ()=>{
         const s = staff.find(x=>x.id===el.dataset.id);
         if(!s) return;
-        s.receiptIssued = !s.receiptIssued;
+        const grupo = staffDoColabNoEvento(s.eventId, s.providerId);
+        const novo = !grupo.every(x=> x.receiptIssued);
+        grupo.forEach(x=>{ x.receiptIssued = novo; });
         await saveStaff();
         renderProvRecibos();
         if(activeEventId===s.eventId) renderPessoal();
