@@ -94,7 +94,8 @@
         <legend>Função e experiência</legend>
         <div class="grid">
           <div><label for="funcao">Função a que se candidata <span class="req">*</span></label>
-            <select id="funcao" required><option value="">— Escolha —</option><option>Coordenador</option><option>Médico</option><option>Enfermeiro</option><option>Técnico</option></select></div>
+            <select id="funcao" required><option value="">— Escolha —</option><option>Médico</option><option>Enfermeiro</option><option value="TAT">TAT – Tripulante de Ambulância de Transporte</option><option value="TAS">TAS – Tripulante de Ambulância de Socorro</option><option>Nadador-salvador</option><option>Outro</option></select></div>
+          <div id="funcaoOutraBox" style="display:none;"><label for="funcao_outra">Qual a função? <span class="req">*</span></label><input id="funcao_outra" maxlength="150" placeholder="Ex.: Socorrista"></div>
           <div><label for="cedula_profissional">N.º de cédula profissional <span class="opc">(se aplicável)</span></label><input id="cedula_profissional" maxlength="60" placeholder="Ordem dos Médicos / Enfermeiros"></div>
         </div>
         <div class="sub-h">Formação e certificações</div>
@@ -119,7 +120,7 @@
       </fieldset>
       <fieldset>
         <legend>Documentos <small>· PDF, Word ou fotografia, até 10 MB cada</small></legend>
-        <div class="grid"><div class="full doc-ob"><label for="fx-cc">Documento de identificação (CC / Passaporte, frente e verso) <span class="req">*</span></label><input id="fx-cc" type="file" data-anexo="cc" data-nome="Documento de identificação" data-obrig accept=".pdf,.doc,.docx,image/*"></div><div class="full doc-ob"><label for="fx-registo_criminal">Registo criminal <span class="req">*</span></label><input id="fx-registo_criminal" type="file" data-anexo="registo_criminal" data-nome="Registo criminal" data-obrig accept=".pdf,.doc,.docx,image/*"><p class="hint">Certificado de registo criminal recente.</p></div><div class="full"><label for="fx-cv">Currículo (CV) <span class="opc">(opcional)</span></label><input id="fx-cv" type="file" data-anexo="cv" data-nome="Currículo" accept=".pdf,.doc,.docx,image/*"></div><div class="full"><label for="fx-foto">Fotografia tipo passe <span class="opc">(opcional)</span></label><input id="fx-foto" type="file" data-anexo="foto" data-nome="Fotografia tipo passe" accept=".pdf,.doc,.docx,image/*"></div><div class="full"><label for="fx-cartao_profissional">Cartão profissional <span class="opc">(opcional)</span></label><input id="fx-cartao_profissional" type="file" data-anexo="cartao_profissional" data-nome="Cartão profissional" accept=".pdf,.doc,.docx,image/*"><p class="hint">Ex.: cédula da Ordem, cartão TAT/TAS, cartão de nadador-salvador.</p></div><div class="full"><label for="fx-certificado">Certificados de formação <span class="opc">(opcional)</span></label><input id="fx-certificado" type="file" data-anexo="certificado" data-nome="Certificados de formação" multiple accept=".pdf,.doc,.docx,image/*"><p class="hint">Ex.: TAT, TAS, SBV/DAE, Socorrismo. Pode escolher vários ficheiros.</p></div><div class="full"><label for="fx-iban">Comprovativo de IBAN <span class="opc">(opcional)</span></label><input id="fx-iban" type="file" data-anexo="iban" data-nome="Comprovativo de IBAN" accept=".pdf,.doc,.docx,image/*"></div><div class="full"><label for="fx-seguro">Seguro de acidentes de trabalho <span class="opc">(opcional)</span></label><input id="fx-seguro" type="file" data-anexo="seguro" data-nome="Seguro de acidentes de trabalho" accept=".pdf,.doc,.docx,image/*"></div></div>
+        <div class="grid"><div class="full doc-ob"><label for="fx-cc">Documento de identificação (CC / Passaporte, frente e verso) <span class="req">*</span></label><input id="fx-cc" type="file" data-anexo="cc" data-nome="Documento de identificação" data-obrig accept=".pdf,.doc,.docx,image/*"></div><div class="full doc-ob"><label for="fx-registo_criminal">Registo criminal <span class="req">*</span></label><input id="fx-registo_criminal" type="file" data-anexo="registo_criminal" data-nome="Registo criminal" data-obrig accept=".pdf,.doc,.docx,image/*"><p class="hint">Certificado de registo criminal recente.</p></div><div class="full doc-ob"><label for="fx-cartao_profissional">Cartão profissional <span class="req">*</span></label><input id="fx-cartao_profissional" type="file" data-anexo="cartao_profissional" data-nome="Cartão profissional" data-obrig accept=".pdf,.doc,.docx,image/*"><p class="hint">Ex.: cédula da Ordem, cartão TAT/TAS, cartão de nadador-salvador.</p></div><div class="full"><label for="fx-cv">Currículo (CV) <span class="opc">(opcional)</span></label><input id="fx-cv" type="file" data-anexo="cv" data-nome="Currículo" accept=".pdf,.doc,.docx,image/*"></div><div class="full"><label for="fx-certificado">Certificados de formação <span class="opc">(opcional)</span></label><input id="fx-certificado" type="file" data-anexo="certificado" data-nome="Certificados de formação" multiple accept=".pdf,.doc,.docx,image/*"><p class="hint">Ex.: TAT, TAS, SBV/DAE, Socorrismo. Pode escolher vários ficheiros.</p></div><div class="full"><label for="fx-iban">Comprovativo de IBAN <span class="opc">(opcional)</span></label><input id="fx-iban" type="file" data-anexo="iban" data-nome="Comprovativo de IBAN" accept=".pdf,.doc,.docx,image/*"></div><div class="full"><label for="fx-seguro">Seguro de acidentes de trabalho <span class="opc">(opcional)</span></label><input id="fx-seguro" type="file" data-anexo="seguro" data-nome="Seguro de acidentes de trabalho" accept=".pdf,.doc,.docx,image/*"></div></div>
       </fieldset>
       <fieldset>
         <legend>Proteção de dados</legend>
@@ -163,7 +164,8 @@
   const tipoFicheiro = f => { const ext = (f.name.split('.').pop() || '').toLowerCase(); return MIME[ext] || f.type || ''; };
 
   const obrig = ['nome','doc_identificacao','doc_validade','data_nascimento','nacionalidade','nif','morada','codigo_postal','localidade','concelho','habilitacoes','email','telefone','funcao'];
-  const opcionais = ['naturalidade','niss','num_utente','profissao','cedula_profissional','certificacao_outra','zonas','experiencia','banco','iban'];
+  const opcionais = ['naturalidade','niss','num_utente','profissao','cedula_profissional','certificacao_outra','zonas','experiencia','banco','iban','funcao_outra'];
+  $('funcao').addEventListener('change', ()=>{ $('funcaoOutraBox').style.display = $('funcao').value === 'Outro' ? 'block' : 'none'; });
   function erro(msg){ $('erro').textContent = msg; $('erro').style.display = 'block'; $('erro').scrollIntoView({ behavior:'smooth', block:'center' }); }
   function marcar(id, msg){ $(id).style.borderColor = 'var(--danger)'; $(id).focus(); return erro(msg); }
 
@@ -173,6 +175,7 @@
     $('candForm').querySelectorAll('input,select,textarea').forEach(i=> i.style.borderColor = '');
     const vazios = obrig.filter(id=> !String($(id).value || '').trim());
     if(vazios.length){ vazios.forEach(id=> $(id).style.borderColor = 'var(--danger)'); $(vazios[0]).focus(); return erro('Preencha todos os campos obrigatórios (assinalados a vermelho).'); }
+    if($('funcao').value === 'Outro' && !$('funcao_outra').value.trim()) return marcar('funcao_outra', 'Indique qual a função a que se candidata.');
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test($('email').value.trim())) return marcar('email', 'O email não parece válido.');
     if(!/^\d{9}$/.test($('nif').value.trim())) return marcar('nif', 'O NIF tem de ter 9 algarismos.');
     if($('niss').value.trim() && !/^\d{11}$/.test($('niss').value.trim())) return marcar('niss', 'O n.º de Segurança Social tem de ter 11 algarismos.');
@@ -203,6 +206,7 @@
         certificacoes: [...document.querySelectorAll('input[name=cert]:checked')].map(i=> i.value),
         disponibilidade: [...document.querySelectorAll('input[name=disp]:checked')].map(i=> i.value) };
       obrig.concat(opcionais).forEach(id=>{ p[id] = String($(id).value || '').trim(); });
+      if(p.funcao !== 'Outro') p.funcao_outra = '';
       p.email = p.email.toLowerCase();
       const { error } = await sb.rpc('candidatar', { p });
       if(error) throw error;
