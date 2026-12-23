@@ -343,6 +343,7 @@
   <div id="providerLoggedOutScreen" class="empty-state" style="max-width:420px;margin:60px auto;padding:44px 28px;">
     <p style="font-size:16px;margin-bottom:6px;">Precisas de iniciar sessão para acederes ao portal.</p>
     <p style="font-size:13.5px;">Escreve o teu email e password no topo da página. Se é a primeira vez, escolhe uma password e clica em "Criar conta". Da próxima vez, usa "Entrar" com essa mesma password.</p>
+    <p style="font-size:13.5px;margin-top:18px;padding-top:14px;border-top:1px solid var(--line);">Ainda não colaboras com a AFSS? <a href="https://afss-portal-prestador.vercel.app/candidatura/" style="color:var(--amber);font-weight:600;">Preenche a ficha de candidatura</a></p>
   </div>
 
   <main id="providerMainContent" style="display:none;">
@@ -882,6 +883,7 @@
     if(session && !p){
       $('providerGreeting').textContent = `Sessão iniciada como ${email}, mas não encontrei nenhum prestador com este email. Pede à gestão para o adicionar.`;
       $('providerLoggedOutScreen').innerHTML = `<p style="font-size:16px;margin-bottom:6px;">Pedido enviado à gestão.</p><p style="font-size:13.5px;">Criámos a tua conta com o email <strong>${escapeHtml(email)}</strong>, mas ainda falta a gestão aprovar o teu acesso. Assim que aprovarem, entra normalmente com este email e password.</p>`
+        + `<p style="font-size:13.5px;margin-top:10px;">Ainda não enviaste a ficha de candidatura? <a href="https://afss-portal-prestador.vercel.app/candidatura/" style="color:var(--amber);font-weight:600;">Preenche-a aqui</a>, com os teus dados e documentos.</p>`
         + `<div id="docsPendenteBox" data-email="${escapeHtml(email)}" style="text-align:left;margin-top:22px;padding-top:16px;border-top:1px solid var(--line);"></div>`;
       renderDocsPendente();
       registerPendingSignup(email);
@@ -1186,7 +1188,7 @@
   ];
   var documentos = [];   // o mais recente de cada tipo é o que conta (as versões anteriores ficam guardadas)
   const fromDbDocumento = r => ({ id: r.id, email: (r.email||'').toLowerCase(), docType: r.doc_type, filePath: r.file_path, fileName: r.file_name,
-    mime: r.mime, uploadedAt: r.uploaded_at, uploadedBy: r.uploaded_by });
+    mime: r.mime, uploadedAt: r.uploaded_at, uploadedBy: r.uploaded_by, bucket: r.bucket || 'documentos' });
   async function loadDocumentos(){
     if(!sb) return;
     try{
@@ -1210,7 +1212,7 @@
       return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;">
         <div><strong>${t.nome}</strong>${t.obrigatorio ? ' <span class="tag low" style="font-size:11px;padding:2px 7px;vertical-align:middle;">Obrigatório</span>' : ''}<div style="font-size:12px;margin-top:2px;color:${d ? 'var(--success)' : (t.obrigatorio ? 'var(--danger)' : 'var(--ink-soft)')};">${d ? `✓ Carregado em ${new Date(d.uploadedAt).toLocaleDateString('pt-PT')}` : 'Em falta'}</div></div>
         <div class="row-actions" style="margin:0;">
-          ${d ? `<button type="button" class="btn ghost small" data-action="ver-doc" data-path="${escapeHtml(d.filePath)}">Ver</button>` : ''}
+          ${d ? `<button type="button" class="btn ghost small" data-action="ver-doc" data-path="${escapeHtml(d.filePath)}" data-bucket="${escapeHtml(d.bucket || 'documentos')}">Ver</button>` : ''}
           <button type="button" class="btn ${d ? 'ghost' : 'amber'} small" data-action="up-doc" data-email="${escapeHtml(email)}" data-tipo="${t.id}">${d ? 'Substituir' : 'Carregar'}</button>
         </div>
       </div>`;
@@ -1276,10 +1278,10 @@
     };
     input.click();
   }
-  async function verDocumento(caminho){
+  async function verDocumento(caminho, bucket){
     if(!sb || !caminho) return;
     const w = window.open('', '_blank');
-    const { data, error } = await sb.storage.from('documentos').createSignedUrl(caminho, 600);
+    const { data, error } = await sb.storage.from(bucket === 'candidaturas' ? 'candidaturas' : 'documentos').createSignedUrl(caminho, 600);
     if(error || !data || !data.signedUrl){ if(w) w.close(); showToast('Não foi possível abrir o documento.'); return; }
     if(w) w.location.href = data.signedUrl; else window.location.href = data.signedUrl;
   }
@@ -1287,7 +1289,7 @@
     const up = e.target.closest('[data-action="up-doc"]');
     if(up){ e.preventDefault(); uploadDocumento(up.dataset.email, up.dataset.tipo); return; }
     const ver = e.target.closest('[data-action="ver-doc"]');
-    if(ver){ e.preventDefault(); verDocumento(ver.dataset.path); }
+    if(ver){ e.preventDefault(); verDocumento(ver.dataset.path, ver.dataset.bucket); }
   });
 
   var receipts = [];
